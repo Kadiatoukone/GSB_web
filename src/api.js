@@ -30,3 +30,11 @@ export async function appel(url, options = {}) {
 export const me = () => appel('/auth/me');
 export const login = (email, motDePasse) => appel('/auth/login', { method: 'POST', body: { email, motDePasse } });
 export const logout = async () => { await appel('/auth/logout', { method: 'POST' }); csrfToken = null; };
+
+// ---------- Admin : comptes ----------
+// Chaque fonction appelle une route du serveur (voir server/server.js) et renvoie sa réponse JSON
+export const getAccounts = () => appel('/admin/comptes');
+export const getProfessions = () => appel('/admin/professions');
+export const createAccount = (compte) => appel('/admin/comptes', { method: 'POST', body: compte });
+export const updateAccount = (id, compte) => appel(`/admin/comptes/${id}`, { method: 'PUT', body: compte });
+export const setAccountStatus = (id, actif) => appel(`/admin/comptes/${id}/statut`, { method: 'PATCH', body: { actif } });

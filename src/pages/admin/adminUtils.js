@@ -9,9 +9,10 @@ export const TAUX_TVA = [
 // Types de profession d'un professionnel de santé (cahier des charges, section 4)
 export const PROFESSIONS = ['Médecin', 'Pharmacien', 'Établissement médical'];
 
+// Clés = libellés de la table role (renvoyés par l'API) ; valeurs = texte affiché
 export const LIBELLES_ROLES = {
-    pro: 'Professionnel de santé',
-    admin: 'Administrateur',
+    Client: 'Professionnel de santé',
+    Administrateur: 'Administrateur',
 };
 
 export const STATUTS_COMMANDE = ['Validée', 'Expédiée', 'Livrée', 'Annulée'];

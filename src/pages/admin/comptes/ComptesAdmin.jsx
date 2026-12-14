@@ -1,29 +1,44 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router';
 import { Plus, Search, Pencil, Power, RotateCcw } from 'lucide-react';
 import '../Admin.css';
 import BadgeStatut from '../../../components/BadgeStatut.jsx';
-import { PROFESSIONS, LIBELLES_ROLES, genererMotDePasseTemporaire } from '../adminUtils.js';
+import { LIBELLES_ROLES, genererMotDePasseTemporaire } from '../adminUtils.js';
+import { getAccounts, getProfessions } from '../../../api.js';
 
 const FORMULAIRE_VIDE = {
     prenom: '',
     nom: '',
     email: '',
-    role: 'pro',
-    profession: PROFESSIONS[0],
+    role: 'Client', // libellé de la table role : 'Client' ou 'Administrateur'
+    idProfession: '', // id de la table profession (choisi dans la liste déroulante)
     etablissement: '',
     adresse: '',
     codePostal: '',
     ville: '',
 };
 
-// L'administrateur connecté (A. Berthier) ne peut pas désactiver son propre compte
-const ID_ADMIN_CONNECTE = 5;
-
 // ADMIN-01 : créer, modifier et désactiver les comptes
 function ComptesAdmin() {
-    // Les données viennent du cadre AdminLayout (voir son <Outlet context={...} />)
-    const { comptes, setComptes } = useOutletContext();
+    // L'admin connecté vient du cadre AdminLayout (il ne pourra pas désactiver son propre compte)
+    const { utilisateur } = useOutletContext();
+
+    // Données chargées depuis l'API (plus de fausses données)
+    const [comptes, setComptes] = useState([]);
+    const [professions, setProfessions] = useState([]);
+    const [chargement, setChargement] = useState(true);
+
+    // Au premier affichage : on charge les comptes ET les professions en parallèle.
+    // Promise.all attend que les deux requêtes soient terminées.
+    useEffect(() => {
+        Promise.all([getAccounts(), getProfessions()])
+            .then(([dataComptes, dataProfessions]) => {
+                setComptes(dataComptes.comptes);
+                setProfessions(dataProfessions.professions);
+            })
+            .catch((err) => setErreur(err.message))
+            .finally(() => setChargement(false));
+    }, []);
 
     const [recherche, setRecherche] = useState('');
     const [filtreRole, setFiltreRole] = useState('tous');
@@ -39,7 +54,8 @@ function ComptesAdmin() {
     // Liste affichée = tous les comptes qui passent les 3 filtres
     const texte = recherche.trim().toLowerCase();
     const comptesAffiches = comptes.filter((compte) => {
-        const correspondRecherche = `${compte.prenom} ${compte.nom} ${compte.email} ${compte.etablissement}`
+        // ?? '' : un admin a un établissement null, on le remplace par une chaîne vide
+        const correspondRecherche = `${compte.prenom} ${compte.nom} ${compte.email} ${compte.etablissement ?? ''}`
             .toLowerCase()
             .includes(texte);
         const correspondRole = filtreRole === 'tous' || compte.role === filtreRole;
@@ -62,11 +78,12 @@ function ComptesAdmin() {
             nom: compte.nom,
             email: compte.email,
             role: compte.role,
-            profession: compte.profession || PROFESSIONS[0],
-            etablissement: compte.etablissement,
-            adresse: compte.adresse,
-            codePostal: compte.codePostal,
-            ville: compte.ville,
+            idProfession: compte.idProfession ?? '',
+            // ?? '' : les champs null (compte admin) deviennent vides, sinon React se plaint
+            etablissement: compte.etablissement ?? '',
+            adresse: compte.adresse ?? '',
+            codePostal: compte.codePostal ?? '',
+            ville: compte.ville ?? '',
         });
         setIdEnModification(compte.id);
         setErreur('');
@@ -100,8 +117,8 @@ function ComptesAdmin() {
         }
 
         // Un administrateur n'a ni profession ni adresse de livraison
-        const donnees = formulaire.role === 'admin'
-            ? { ...formulaire, email, profession: '', etablissement: '', adresse: '', codePostal: '', ville: '' }
+        const donnees = formulaire.role === 'Administrateur'
+            ? { ...formulaire, email, idProfession: '', etablissement: '', adresse: '', codePostal: '', ville: '' }
             : { ...formulaire, email };
 
         if (idEnModification === null) {
@@ -150,6 +167,8 @@ function ComptesAdmin() {
             </div>
 
             {message && <p className="admin-page__message" role="status">{message}</p>}
+            {/* Erreur hors formulaire (ex : la liste n'a pas pu être chargée) */}
+            {erreur && !formulaire && <p className="admin-page__erreur" role="alert">{erreur}</p>}
 
             {formulaire && (
                 <section className="admin-page__card">
@@ -179,20 +198,22 @@ function ComptesAdmin() {
                             <label className="admin-page__label" htmlFor="role">Rôle</label>
                             <select className="admin-page__select" id="role" name="role"
                                 value={formulaire.role} onChange={changerChamp}>
-                                <option value="pro">{LIBELLES_ROLES.pro}</option>
-                                <option value="admin">{LIBELLES_ROLES.admin}</option>
+                                <option value="Client">{LIBELLES_ROLES.Client}</option>
+                                <option value="Administrateur">{LIBELLES_ROLES.Administrateur}</option>
                             </select>
                         </div>
 
                         {/* Champs propres aux professionnels de santé (profession + adresse de livraison) */}
-                        {formulaire.role === 'pro' && (
+                        {formulaire.role === 'Client' && (
                             <>
                                 <div className="admin-page__field">
-                                    <label className="admin-page__label" htmlFor="profession">Profession</label>
-                                    <select className="admin-page__select" id="profession" name="profession"
-                                        value={formulaire.profession} onChange={changerChamp}>
-                                        {PROFESSIONS.map((profession) => (
-                                            <option key={profession} value={profession}>{profession}</option>
+                                    <label className="admin-page__label" htmlFor="idProfession">Profession</label>
+                                    {/* Liste venant de la table profession : on envoie l'id, on affiche le libellé */}
+                                    <select className="admin-page__select" id="idProfession" name="idProfession"
+                                        value={formulaire.idProfession} onChange={changerChamp} required>
+                                        <option value="">Choisir…</option>
+                                        {professions.map((profession) => (
+                                            <option key={profession.id} value={profession.id}>{profession.libelle}</option>
                                         ))}
                                     </select>
                                 </div>
@@ -247,8 +268,8 @@ function ComptesAdmin() {
                 <select className="admin-page__select" aria-label="Filtrer par rôle"
                     value={filtreRole} onChange={(event) => setFiltreRole(event.target.value)}>
                     <option value="tous">Tous les rôles</option>
-                    <option value="pro">{LIBELLES_ROLES.pro}</option>
-                    <option value="admin">{LIBELLES_ROLES.admin}</option>
+                    <option value="Client">{LIBELLES_ROLES.Client}</option>
+                    <option value="Administrateur">{LIBELLES_ROLES.Administrateur}</option>
                 </select>
                 <select className="admin-page__select" aria-label="Filtrer par statut"
                     value={filtreStatut} onChange={(event) => setFiltreStatut(event.target.value)}>
@@ -274,7 +295,7 @@ function ComptesAdmin() {
                             <tr key={compte.id}>
                                 <td>
                                     <span className="admin-page__principal">{compte.prenom} {compte.nom}</span>
-                                    {compte.role === 'pro' && (
+                                    {compte.role === 'Client' && (
                                         <span className="admin-page__secondaire">
                                             {compte.profession} — {compte.etablissement}
                                         </span>
@@ -297,7 +318,7 @@ function ComptesAdmin() {
                                         </button>
                                         <button className="admin-page__icon-button" type="button"
                                             onClick={() => basculerStatut(compte)}
-                                            disabled={compte.id === ID_ADMIN_CONNECTE}
+                                            disabled={compte.id === utilisateur.id}
                                             title={compte.actif ? 'Désactiver' : 'Réactiver'}
                                             aria-label={`${compte.actif ? 'Désactiver' : 'Réactiver'} ${compte.prenom} ${compte.nom}`}>
                                             {compte.actif ? <Power size={15} /> : <RotateCcw size={15} />}
@@ -309,7 +330,8 @@ function ComptesAdmin() {
                     </tbody>
                 </table>
 
-                {comptesAffiches.length === 0 && (
+                {chargement && <p className="admin-page__vide">Chargement des comptes…</p>}
+                {!chargement && comptesAffiches.length === 0 && (
                     <p className="admin-page__vide">Aucun compte ne correspond à votre recherche.</p>
                 )}
             </div>

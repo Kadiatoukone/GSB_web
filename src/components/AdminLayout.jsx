@@ -71,6 +71,7 @@ function AdminLayout() {
                 {/* context : les données sont transmises à la page affichée (lue avec useOutletContext) */}
                 <Outlet
                     context={{
+                        utilisateur, // l'admin connecté (utilisé par la page Comptes)
                         comptes, setComptes,
                         categories, setCategories,
                         produits, setProduits,
