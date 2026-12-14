@@ -192,31 +192,43 @@ function generateTemporaryPassword() {
   return mdp;
 }
 
+// Nettoie et vérifie les champs d'un compte envoyés par le formulaire.
+// Utilisée par la création (POST) ET la modification (PUT) : les règles sont écrites une seule fois.
+// Renvoie { erreur } si un champ est faux, sinon { compte } avec les valeurs propres.
+// On vérifie côté serveur car on ne fait jamais confiance au navigateur
+// (n'importe qui peut envoyer une requête sans passer par notre formulaire).
+function validateAccount(body) {
+  // String() évite les valeurs bizarres (objet, tableau...) ; trim() enlève les espaces autour
+  const prenom = String(body.prenom || '').trim();
+  const nom = String(body.nom || '').trim();
+  const email = String(body.email || '').trim().toLowerCase();
+  const role = String(body.role || '');
+  const estClient = role === 'Client';
+
+  if (!prenom || !nom || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    return { erreur: 'Prénom, nom et e-mail valide obligatoires.' };
+  if (role !== 'Client' && role !== 'Administrateur')
+    return { erreur: 'Rôle invalide.' };
+
+  // Un client a une profession et une adresse de livraison ; un administrateur n'en a pas (NULL)
+  const idProfession = estClient ? Number(body.idProfession) || null : null;
+  const etablissement = estClient ? String(body.etablissement || '').trim() : null;
+  const adresse = estClient ? String(body.adresse || '').trim() : null;
+  const codePostal = estClient ? String(body.codePostal || '').trim() : null;
+  const ville = estClient ? String(body.ville || '').trim() : null;
+  if (estClient && (!idProfession || !etablissement || !adresse || !ville || !/^\d{5}$/.test(codePostal)))
+    return { erreur: 'Profession, établissement et adresse complète (code postal à 5 chiffres) obligatoires.' };
+
+  return { compte: { prenom, nom, email, role, idProfession, etablissement, adresse, codePostal, ville } };
+}
+
 // POST /api/admin/comptes : créer un compte (client ou administrateur)
 app.post('/api/admin/comptes', async (req, res) => {
   try {
-    // 1) On récupère et nettoie les champs envoyés par le formulaire (String() évite les valeurs bizarres)
-    const prenom = String(req.body.prenom || '').trim();
-    const nom = String(req.body.nom || '').trim();
-    const email = String(req.body.email || '').trim().toLowerCase();
-    const role = String(req.body.role || '');
-    const estClient = role === 'Client';
-
-    // 2) Vérifications côté serveur : on ne fait jamais confiance au navigateur
-    //    (n'importe qui peut envoyer une requête sans passer par notre formulaire)
-    if (!prenom || !nom || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
-      return res.status(400).json({ erreur: 'Prénom, nom et e-mail valide obligatoires.' });
-    if (role !== 'Client' && role !== 'Administrateur')
-      return res.status(400).json({ erreur: 'Rôle invalide.' });
-
-    // Un client a une profession et une adresse de livraison ; un administrateur n'en a pas (NULL)
-    const idProfession = estClient ? Number(req.body.idProfession) || null : null;
-    const etablissement = estClient ? String(req.body.etablissement || '').trim() : null;
-    const adresse = estClient ? String(req.body.adresse || '').trim() : null;
-    const codePostal = estClient ? String(req.body.codePostal || '').trim() : null;
-    const ville = estClient ? String(req.body.ville || '').trim() : null;
-    if (estClient && (!idProfession || !etablissement || !adresse || !ville || !/^\d{5}$/.test(codePostal)))
-      return res.status(400).json({ erreur: 'Profession, établissement et adresse complète (code postal à 5 chiffres) obligatoires.' });
+    // 1) et 2) Nettoyage + vérification des champs (fonction commune à la création et à la modification)
+    const { erreur, compte } = validateAccount(req.body);
+    if (erreur) return res.status(400).json({ erreur });
+    const { prenom, nom, email, role, idProfession, etablissement, adresse, codePostal, ville } = compte;
 
     // 3) Mot de passe temporaire : seul son hash va en base.
     //    doit_changer_mdp = 1 : l'utilisateur devra le changer à sa première connexion (RG-07)
@@ -240,6 +252,41 @@ app.post('/api/admin/comptes', async (req, res) => {
     if (e.code === 'ER_DUP_ENTRY')
       return res.status(409).json({ erreur: 'Cette adresse e-mail est déjà utilisée par un autre compte.' });
     // Profession inexistante : la clé étrangère id_profession est refusée par MySQL
+    if (e.code === 'ER_NO_REFERENCED_ROW_2')
+      return res.status(400).json({ erreur: 'Profession inconnue.' });
+    console.error(e);
+    res.status(500).json({ erreur: 'Une erreur est survenue.' });
+  }
+});
+
+// PUT /api/admin/comptes/:id : modifier un compte existant (le mot de passe n'est pas touché)
+// :id est un "paramètre de route" : pour /api/admin/comptes/7, req.params.id vaut "7"
+app.put('/api/admin/comptes/:id', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { erreur, compte } = validateAccount(req.body);
+    if (erreur) return res.status(400).json({ erreur });
+
+    // Sécurité : l'admin connecté ne peut pas retirer son propre rôle d'administrateur
+    // (sinon il se bloquerait lui-même hors de l'espace admin)
+    if (id === req.session.utilisateur.id && compte.role !== 'Administrateur')
+      return res.status(400).json({ erreur: 'Vous ne pouvez pas retirer votre propre rôle administrateur.' });
+
+    const [resultat] = await db.execute(
+      `UPDATE utilisateur
+          SET prenom = ?, nom = ?, email = ?, etablissement = ?, adresse = ?, code_postal = ?, ville = ?,
+              id_role = (SELECT id_role FROM role WHERE libelle_role = ?), id_profession = ?
+        WHERE id_utilisateur = ?`,
+      [compte.prenom, compte.nom, compte.email, compte.etablissement, compte.adresse, compte.codePostal,
+        compte.ville, compte.role, compte.idProfession, id]
+    );
+    // affectedRows = nombre de lignes trouvées par le WHERE : 0 = ce compte n'existe pas -> 404
+    if (resultat.affectedRows === 0) return res.status(404).json({ erreur: 'Compte introuvable.' });
+    res.json({ message: 'Compte mis à jour.' });
+  } catch (e) {
+    // Même gestion d'erreurs que la création (e-mail déjà pris, profession inconnue)
+    if (e.code === 'ER_DUP_ENTRY')
+      return res.status(409).json({ erreur: 'Cette adresse e-mail est déjà utilisée par un autre compte.' });
     if (e.code === 'ER_NO_REFERENCED_ROW_2')
       return res.status(400).json({ erreur: 'Profession inconnue.' });
     console.error(e);
