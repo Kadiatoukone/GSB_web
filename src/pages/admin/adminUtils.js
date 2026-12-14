@@ -6,9 +6,6 @@ export const TAUX_TVA = [
     { valeur: 0.1, libelle: '10 % (non remboursable)' },
 ];
 
-// Types de profession d'un professionnel de santé (cahier des charges, section 4)
-export const PROFESSIONS = ['Médecin', 'Pharmacien', 'Établissement médical'];
-
 // Clés = libellés de la table role (renvoyés par l'API) ; valeurs = texte affiché
 export const LIBELLES_ROLES = {
     Client: 'Professionnel de santé',
@@ -60,13 +57,3 @@ export function calculerTotaux(lignes) {
     return { totalHT, totalTVA, totalTTC: totalHT + totalTVA, nbArticles };
 }
 
-// RG-07 : un compte créé par l'admin reçoit un mot de passe temporaire.
-// PROVISOIRE : dans la vraie appli, c'est l'API qui le génère et le stocke haché (RG-02).
-export function genererMotDePasseTemporaire() {
-    const caracteres = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
-    let motDePasse = '';
-    for (let i = 0; i < 10; i++) {
-        motDePasse += caracteres[Math.floor(Math.random() * caracteres.length)];
-    }
-    return motDePasse;
-}

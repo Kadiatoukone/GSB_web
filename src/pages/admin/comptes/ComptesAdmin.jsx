@@ -3,8 +3,8 @@ import { useOutletContext } from 'react-router';
 import { Plus, Search, Pencil, Power, RotateCcw } from 'lucide-react';
 import '../Admin.css';
 import BadgeStatut from '../../../components/BadgeStatut.jsx';
-import { LIBELLES_ROLES, genererMotDePasseTemporaire } from '../adminUtils.js';
-import { getAccounts, getProfessions } from '../../../api.js';
+import { LIBELLES_ROLES } from '../adminUtils.js';
+import { getAccounts, getProfessions, createAccount, updateAccount, setAccountStatus } from '../../../api.js';
 
 const FORMULAIRE_VIDE = {
     prenom: '',
@@ -102,56 +102,52 @@ function ComptesAdmin() {
         setFormulaire({ ...formulaire, [name]: value });
     }
 
-    function enregistrer(event) {
+    // Recharge la liste depuis l'API après un changement : l'écran montre toujours ce qui est VRAIMENT en base
+    async function reloadAccounts() {
+        const data = await getAccounts();
+        setComptes(data.comptes);
+    }
+
+    // async : on attend la réponse du serveur avant d'afficher le résultat
+    async function enregistrer(event) {
         event.preventDefault();
+        setErreur('');
 
-        const email = formulaire.email.trim().toLowerCase();
-
-        // RG-01 : deux utilisateurs ne peuvent pas avoir la même adresse e-mail
-        const emailDejaUtilise = comptes.some(
-            (compte) => compte.email.toLowerCase() === email && compte.id !== idEnModification
-        );
-        if (emailDejaUtilise) {
-            setErreur('Cette adresse e-mail est déjà utilisée par un autre compte.');
-            return;
+        try {
+            if (idEnModification === null) {
+                // Création : le serveur vérifie tout, enregistre et renvoie le mot de passe temporaire
+                const data = await createAccount(formulaire);
+                setMessage(
+                    `Compte créé pour ${formulaire.prenom} ${formulaire.nom}. Mot de passe temporaire à lui transmettre : `
+                    + `${data.motDePasseTemporaire} (il devra le changer à sa première connexion).`
+                );
+            } else {
+                await updateAccount(idEnModification, formulaire);
+                setMessage(`Le compte de ${formulaire.prenom} ${formulaire.nom} a été mis à jour.`);
+            }
+            fermerFormulaire();
+            await reloadAccounts();
+        } catch (err) {
+            // Refus du serveur (ex : e-mail déjà utilisé -> RG-01) : on l'affiche et on laisse le formulaire ouvert
+            setErreur(err.message);
         }
-
-        // Un administrateur n'a ni profession ni adresse de livraison
-        const donnees = formulaire.role === 'Administrateur'
-            ? { ...formulaire, email, idProfession: '', etablissement: '', adresse: '', codePostal: '', ville: '' }
-            : { ...formulaire, email };
-
-        if (idEnModification === null) {
-            const motDePasseTemporaire = genererMotDePasseTemporaire();
-            const nouveauCompte = {
-                ...donnees,
-                id: Math.max(0, ...comptes.map((compte) => compte.id)) + 1,
-                actif: true,
-                doitChangerMdp: true, // RG-07 : à changer à la première connexion
-            };
-            setComptes([...comptes, nouveauCompte]);
-            setMessage(
-                `Compte créé pour ${donnees.prenom} ${donnees.nom}. Mot de passe temporaire à lui transmettre : `
-                + `${motDePasseTemporaire} (il devra le changer à sa première connexion).`
-            );
-        } else {
-            setComptes(comptes.map((compte) => (
-                compte.id === idEnModification ? { ...compte, ...donnees } : compte
-            )));
-            setMessage(`Le compte de ${donnees.prenom} ${donnees.nom} a été mis à jour.`);
-        }
-
-        fermerFormulaire();
     }
 
     // « Supprimer » = désactiver : le compte reste en base (il est lié à des commandes)
-    function basculerStatut(compte) {
-        setComptes(comptes.map((c) => (c.id === compte.id ? { ...c, actif: !c.actif } : c)));
-        setMessage(
-            compte.actif
-                ? `Le compte de ${compte.prenom} ${compte.nom} est désactivé : il ne peut plus se connecter.`
-                : `Le compte de ${compte.prenom} ${compte.nom} est réactivé.`
-        );
+    async function basculerStatut(compte) {
+        setErreur('');
+        try {
+            // On envoie le statut INVERSE de l'actuel : actif -> false, inactif -> true
+            await setAccountStatus(compte.id, !compte.actif);
+            setMessage(
+                compte.actif
+                    ? `Le compte de ${compte.prenom} ${compte.nom} est désactivé : il ne peut plus se connecter.`
+                    : `Le compte de ${compte.prenom} ${compte.nom} est réactivé.`
+            );
+            await reloadAccounts();
+        } catch (err) {
+            setErreur(err.message);
+        }
     }
 
     return (
