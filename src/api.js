@@ -1,4 +1,5 @@
-// src/api.js (côté React) : toutes les requêtes passent par ici
+// Fichier côté React : toutes les requêtes du front vers le serveur passent par ici.
+// Il ajoute le cookie de session (credentials) et le jeton CSRF à chaque requête.
 const API = 'http://localhost:3000/api';
 let csrfToken = null;
 

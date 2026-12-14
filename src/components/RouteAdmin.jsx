@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Navigate, Outlet } from 'react-router';
-// (api.js sera rangé dans src/ à l'étape 4 ; on mettra alors ce chemin à jour)
-import { me } from '../../server/api.js';
+// me() = GET /api/auth/me : demande au serveur qui est connecté
+import { me } from '../api.js';
 
 // "Garde" de l'espace admin : avant d'afficher une page /admin,
 // on demande au serveur qui est connecté (GET /api/auth/me).

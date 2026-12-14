@@ -2,7 +2,7 @@
 import { useState } from 'react'
 // useNavigate : permet de changer de page depuis le code JavaScript
 import { useNavigate } from 'react-router';
-import { login } from '../../../server/api.js';
+import { login } from '../../api.js';
 import './Login.css'
 import Logo from '../../assets/logo-GSB.png';
 // Icônes utilisées dans la liste d'avantages et le bouton
