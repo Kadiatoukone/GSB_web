@@ -7,6 +7,7 @@ import Panier from '../pages/panier/Panier.jsx';
 import Commandes from '../pages/commandes/Commandes.jsx';
 import Compte from '../pages/compte/Compte.jsx';
 import AdminLayout from '../components/AdminLayout.jsx';
+import RouteAdmin from '../components/RouteAdmin.jsx';
 import TableauDeBord from '../pages/admin/tableau-de-bord/TableauDeBord.jsx';
 import ComptesAdmin from '../pages/admin/comptes/ComptesAdmin.jsx';
 import CatalogueAdmin from '../pages/admin/catalogue/CatalogueAdmin.jsx';
@@ -33,13 +34,16 @@ function AppRouter() {
             <Route path="/commandes" element={<Commandes />} />
             <Route path="/compte" element={<Compte />} />
 
-            {/* Espace admin : AdminLayout dessine le cadre, la route enfant va dans son <Outlet /> */}
-            <Route path="/admin" element={<AdminLayout />}>
-                <Route index element={<TableauDeBord />} />
-                <Route path="comptes" element={<ComptesAdmin />} />
-                <Route path="catalogue" element={<CatalogueAdmin />} />
-                <Route path="commandes" element={<CommandesAdmin />} />
-                <Route path="commandes/:id" element={<DetailCommandeAdmin />} />
+            {/* Espace admin : RouteAdmin (le garde) vérifie d'abord qu'on est administrateur,
+                puis AdminLayout dessine le cadre, et la route enfant va dans son <Outlet /> */}
+            <Route element={<RouteAdmin />}>
+                <Route path="/admin" element={<AdminLayout />}>
+                    <Route index element={<TableauDeBord />} />
+                    <Route path="comptes" element={<ComptesAdmin />} />
+                    <Route path="catalogue" element={<CatalogueAdmin />} />
+                    <Route path="commandes" element={<CommandesAdmin />} />
+                    <Route path="commandes/:id" element={<DetailCommandeAdmin />} />
+                </Route>
             </Route>
 
             <Route path="*" element={<NotFound />} />
