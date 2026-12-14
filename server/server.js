@@ -108,7 +108,7 @@ app.get('/api/auth/me', (req, res) => {
 
 // ---------- PROTECTION DE L'ESPACE ADMIN ----------
 // Middleware : fonction qui s'exécute AVANT une route. Si elle n'appelle pas next(), la requête s'arrête.
-async function exigerAdmin(req, res, next) {
+async function requireAdmin(req, res, next) {
   // 1) Pas d'utilisateur dans la session = pas connecté -> 401
   if (!req.session.utilisateur) return res.status(401).json({ erreur: 'Non connecté.' });
   try {
@@ -132,10 +132,10 @@ async function exigerAdmin(req, res, next) {
 }
 
 // On place le "vigile" devant TOUTES les adresses qui commencent par /api/admin
-app.use('/api/admin', exigerAdmin);
+app.use('/api/admin', requireAdmin);
 
 // Route de test : elle ne répond que si on est connecté en administrateur.
-// Ici req.session.utilisateur existe forcément, car exigerAdmin a déjà tout vérifié.
+// Ici req.session.utilisateur existe forcément, car requireAdmin a déjà tout vérifié.
 app.get('/api/admin/verification', (req, res) => {
   res.json({ message: `Bienvenue ${req.session.utilisateur.prenom}, vous êtes administrateur.` });
 });
@@ -166,6 +166,71 @@ app.get('/api/admin/comptes', async (req, res) => {
   }
 });
 
+
+// Fabrique un mot de passe temporaire aléatoire (10 caractères).
+// crypto.randomInt = hasard "cryptographique", impossible à deviner (contrairement à Math.random).
+// On évite les caractères qui se ressemblent (0/O, 1/l/I) car l'admin doit le transmettre à la main.
+function generateTemporaryPassword() {
+  const caracteres = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  let mdp = '';
+  for (let i = 0; i < 10; i++) mdp += caracteres[crypto.randomInt(caracteres.length)];
+  return mdp;
+}
+
+// POST /api/admin/comptes : créer un compte (client ou administrateur)
+app.post('/api/admin/comptes', async (req, res) => {
+  try {
+    // 1) On récupère et nettoie les champs envoyés par le formulaire (String() évite les valeurs bizarres)
+    const prenom = String(req.body.prenom || '').trim();
+    const nom = String(req.body.nom || '').trim();
+    const email = String(req.body.email || '').trim().toLowerCase();
+    const role = String(req.body.role || '');
+    const estClient = role === 'Client';
+
+    // 2) Vérifications côté serveur : on ne fait jamais confiance au navigateur
+    //    (n'importe qui peut envoyer une requête sans passer par notre formulaire)
+    if (!prenom || !nom || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+      return res.status(400).json({ erreur: 'Prénom, nom et e-mail valide obligatoires.' });
+    if (role !== 'Client' && role !== 'Administrateur')
+      return res.status(400).json({ erreur: 'Rôle invalide.' });
+
+    // Un client a une profession et une adresse de livraison ; un administrateur n'en a pas (NULL)
+    const idProfession = estClient ? Number(req.body.idProfession) || null : null;
+    const etablissement = estClient ? String(req.body.etablissement || '').trim() : null;
+    const adresse = estClient ? String(req.body.adresse || '').trim() : null;
+    const codePostal = estClient ? String(req.body.codePostal || '').trim() : null;
+    const ville = estClient ? String(req.body.ville || '').trim() : null;
+    if (estClient && (!idProfession || !etablissement || !adresse || !ville || !/^\d{5}$/.test(codePostal)))
+      return res.status(400).json({ erreur: 'Profession, établissement et adresse complète (code postal à 5 chiffres) obligatoires.' });
+
+    // 3) Mot de passe temporaire : seul son hash va en base.
+    //    doit_changer_mdp = 1 : l'utilisateur devra le changer à sa première connexion (RG-07)
+    const motDePasseTemporaire = generateTemporaryPassword();
+    const hash = await bcrypt.hash(motDePasseTemporaire, 12);
+
+    // 4) Insertion. Le sous-SELECT retrouve l'id du rôle à partir de son nom.
+    const [resultat] = await db.execute(
+      `INSERT INTO utilisateur
+         (email, mot_de_passe_hache, nom, prenom, etablissement, adresse, code_postal, ville,
+          doit_changer_mdp, actif, id_role, id_profession)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, (SELECT id_role FROM role WHERE libelle_role = ?), ?)`,
+      [email, hash, nom, prenom, etablissement, adresse, codePostal, ville, role, idProfession]
+    );
+
+    // 5) On renvoie le mot de passe temporaire UNE seule fois, pour que l'admin le transmette.
+    //    201 = "Created" : code HTTP d'une création réussie
+    res.status(201).json({ id: resultat.insertId, motDePasseTemporaire });
+  } catch (e) {
+    // RG-01 : la colonne email est UNIQUE ; MySQL refuse le doublon avec l'erreur ER_DUP_ENTRY
+    if (e.code === 'ER_DUP_ENTRY')
+      return res.status(409).json({ erreur: 'Cette adresse e-mail est déjà utilisée par un autre compte.' });
+    // Profession inexistante : la clé étrangère id_profession est refusée par MySQL
+    if (e.code === 'ER_NO_REFERENCED_ROW_2')
+      return res.status(400).json({ erreur: 'Profession inconnue.' });
+    console.error(e);
+    res.status(500).json({ erreur: 'Une erreur est survenue.' });
+  }
+});
 
 // Vérifie la connexion à MySQL au démarrage
 try {

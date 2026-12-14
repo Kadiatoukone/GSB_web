@@ -21,7 +21,7 @@ function AdminLayout() {
 
     // Déconnexion : on prévient le serveur, puis on retourne sur la page de connexion
     // (finally : même si le serveur ne répond pas, on quitte l'espace admin)
-    const seDeconnecter = async () => {
+    const handleLogout = async () => {
         try { await logout(); } finally { navigate('/login'); }
     };
 
@@ -62,7 +62,7 @@ function AdminLayout() {
                 <p className="admin-layout__connecte">
                     Connecté : {utilisateur.prenom} {utilisateur.nom}<br />{utilisateur.role}
                 </p>
-                <button type="button" className="admin-layout__deconnexion" onClick={seDeconnecter}>
+                <button type="button" className="admin-layout__deconnexion" onClick={handleLogout}>
                     <LogOut size={18} /> Déconnexion
                 </button>
             </aside>
