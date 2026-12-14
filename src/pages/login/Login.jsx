@@ -1,5 +1,7 @@
 // Hook React pour gérer l'état des champs du formulaire
 import { useState } from 'react'
+// useNavigate : permet de changer de page depuis le code JavaScript
+import { useNavigate } from 'react-router';
 import { login } from '../../../server/api.js';
 import './Login.css'
 import Logo from '../../assets/logo-GSB.png';
@@ -15,6 +17,8 @@ function Login() {
     const [erreur, setErreur] = useState('');
     const [chargement, setChargement] = useState(false);
     const [message, setMessage] = useState('');
+    // navigate('/adresse') nous emmène sur une autre page de l'application
+    const navigate = useNavigate();
 
     // Appelée à la soumission du formulaire
     const handleLogin = async (e) => {
@@ -26,8 +30,11 @@ function Login() {
         try {
             // Envoie email + mot de passe à l'API (POST /api/auth/login)
             const data = await login(email, password);
-            // Pour l'instant on affiche juste un message : pas de redirection vers les autres pages
             setMessage(`Connecté : ${data.utilisateur.prenom} ${data.utilisateur.nom}`);
+            // Redirection selon le rôle renvoyé par le serveur :
+            // l'administrateur va sur son tableau de bord, les autres sur le catalogue
+            if (data.utilisateur.role === 'Administrateur') navigate('/admin');
+            else navigate('/');
         } catch (err) {
             setErreur(err.message);
         } finally {
