@@ -24,8 +24,9 @@ function RouteAdmin() {
     if (utilisateur === null) return <Navigate to="/login" replace />;          // pas connecté
     if (utilisateur.role !== 'Administrateur') return <Navigate to="/" replace />; // pas admin
 
-    // Administrateur : on affiche la page demandée à la place de <Outlet />
-    return <Outlet />;
+    // Administrateur : on affiche la page demandée à la place de <Outlet />.
+    // context transmet l'utilisateur au cadre admin (lu avec useOutletContext)
+    return <Outlet context={{ utilisateur }} />;
 }
 
 export default RouteAdmin;

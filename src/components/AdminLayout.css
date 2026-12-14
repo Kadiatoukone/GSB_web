@@ -75,6 +75,26 @@
   color: #7f93a5;
 }
 
+/* Bouton Déconnexion : même allure que les liens du menu */
+.admin-layout__deconnexion {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-top: 0.5rem;
+  padding: 0.7rem 1.5rem;
+  border: none;
+  background: none;
+  color: #c9d3dc;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.admin-layout__deconnexion:hover {
+  background: #1e3550;
+  color: #fff;
+}
+
 /* ----- Zone de droite : la page affichée ----- */
 .admin-layout__contenu {
   flex: 1;

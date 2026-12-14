@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { NavLink, Outlet } from 'react-router';
-import { LayoutDashboard, Users, Package, ClipboardList } from 'lucide-react';
+import { NavLink, Outlet, useNavigate, useOutletContext } from 'react-router';
+import { LayoutDashboard, Users, Package, ClipboardList, LogOut } from 'lucide-react';
+// logout() = POST /api/auth/logout : le serveur détruit la session
+import { logout } from '../api.js';
 import './AdminLayout.css';
 import Logo from '../assets/logo-GSB.png';
 import {
@@ -13,6 +15,16 @@ import {
 // Cadre commun à toutes les pages admin :
 // la barre latérale reste, seule la page dans <Outlet /> change.
 function AdminLayout() {
+    // Utilisateur connecté, transmis par RouteAdmin (le garde placé au-dessus de ce cadre)
+    const { utilisateur } = useOutletContext();
+    const navigate = useNavigate();
+
+    // Déconnexion : on prévient le serveur, puis on retourne sur la page de connexion
+    // (finally : même si le serveur ne répond pas, on quitte l'espace admin)
+    const seDeconnecter = async () => {
+        try { await logout(); } finally { navigate('/login'); }
+    };
+
     // Les données de l'admin sont gardées ICI, dans le cadre, et pas dans chaque page :
     // comme le cadre reste affiché quand on change de page admin, les modifications
     // (compte désactivé, statut de commande changé...) sont conservées pendant la navigation.
@@ -46,9 +58,13 @@ function AdminLayout() {
                     <ClipboardList size={18} /> Commandes
                 </NavLink>
 
+                {/* Nom et rôle lus dans la session (plus de nom écrit en dur) */}
                 <p className="admin-layout__connecte">
-                    Connecté : A. Berthier<br />Administrateur DSI
+                    Connecté : {utilisateur.prenom} {utilisateur.nom}<br />{utilisateur.role}
                 </p>
+                <button type="button" className="admin-layout__deconnexion" onClick={seDeconnecter}>
+                    <LogOut size={18} /> Déconnexion
+                </button>
             </aside>
 
             <main className="admin-layout__contenu">
