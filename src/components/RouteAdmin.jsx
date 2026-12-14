@@ -18,7 +18,9 @@ function RouteAdmin() {
             .catch(() => setUtilisateur(null)); // le serveur a répondu 401 : pas connecté
     }, []);
 
+    // Tant que le serveur n'a pas répondu, on n'affiche rien de l'admin
     if (utilisateur === undefined) return <p style={{ padding: '2rem' }}>Chargement…</p>;
+    // <Navigate> redirige dès qu'il s'affiche ; replace évite que « Retour » ramène sur /admin
     if (utilisateur === null) return <Navigate to="/login" replace />;          // pas connecté
     if (utilisateur.role !== 'Administrateur') return <Navigate to="/" replace />; // pas admin
 

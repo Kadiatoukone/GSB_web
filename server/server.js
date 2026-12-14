@@ -125,6 +125,7 @@ async function exigerAdmin(req, res, next) {
       return res.status(403).json({ erreur: 'Accès réservé aux administrateurs.' });
     next(); // tout est bon : on laisse passer vers la route
   } catch (e) {
+    // Erreur imprévue (ex : base arrêtée) : détail dans la console du serveur, message neutre pour le client
     console.error(e);
     res.status(500).json({ erreur: 'Une erreur est survenue.' });
   }
@@ -133,7 +134,8 @@ async function exigerAdmin(req, res, next) {
 // On place le "vigile" devant TOUTES les adresses qui commencent par /api/admin
 app.use('/api/admin', exigerAdmin);
 
-// Route de test : elle ne répond que si on est connecté en administrateur
+// Route de test : elle ne répond que si on est connecté en administrateur.
+// Ici req.session.utilisateur existe forcément, car exigerAdmin a déjà tout vérifié.
 app.get('/api/admin/verification', (req, res) => {
   res.json({ message: `Bienvenue ${req.session.utilisateur.prenom}, vous êtes administrateur.` });
 });

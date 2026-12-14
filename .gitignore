@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Fichier de configuration local (mots de passe, secrets) : ne doit jamais aller sur Git
+.env

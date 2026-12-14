@@ -30,14 +30,17 @@ function Login() {
         try {
             // Envoie email + mot de passe à l'API (POST /api/auth/login)
             const data = await login(email, password);
+            // data = réponse du serveur : { utilisateur: { id, email, nom, prenom, role }, doitChangerMdp, csrfToken }
             setMessage(`Connecté : ${data.utilisateur.prenom} ${data.utilisateur.nom}`);
             // Redirection selon le rôle renvoyé par le serveur :
             // l'administrateur va sur son tableau de bord, les autres sur le catalogue
             if (data.utilisateur.role === 'Administrateur') navigate('/admin');
             else navigate('/');
         } catch (err) {
+            // err.message = le message envoyé par le serveur (ex : « E-mail ou mot de passe incorrect. »)
             setErreur(err.message);
         } finally {
+            // finally s'exécute dans tous les cas (succès ou erreur) : on réactive le bouton
             setChargement(false);
         }
     };
