@@ -130,6 +130,16 @@ async function exigerAdmin(req, res, next) {
   }
 }
 
+// On place le "vigile" devant TOUTES les adresses qui commencent par /api/admin
+app.use('/api/admin', exigerAdmin);
+
+// Route de test : elle ne répond que si on est connecté en administrateur
+app.get('/api/admin/verification', (req, res) => {
+  res.json({ message: `Bienvenue ${req.session.utilisateur.prenom}, vous êtes administrateur.` });
+});
+
+// Les prochaines routes admin (comptes, catalogue, commandes, statistiques) iront ici.
+
 // Vérifie la connexion à MySQL au démarrage
 try {
   await db.query('SELECT 1');
