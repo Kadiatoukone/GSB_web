@@ -1,9 +1,13 @@
 // Outils partagés par les pages admin : listes de valeurs et fonctions de calcul / d'affichage.
 
-// Taux de TVA possibles pour un médicament (MCD : PRODUIT.taux_tva)
+// Taux de TVA possibles pour un produit, en décimal (0.2 = 20 %).
+// La base les stocke en pourcentage (20.00) : l'API fait la conversion dans les deux sens.
+// Même liste que TAUX_TVA_AUTORISES dans server/server.js
 export const TAUX_TVA = [
-    { valeur: 0.021, libelle: '2,10 % (remboursable)' },
-    { valeur: 0.1, libelle: '10 % (non remboursable)' },
+    { valeur: 0.2, libelle: '20 % (taux normal)' },
+    { valeur: 0.1, libelle: '10 % (taux intermédiaire)' },
+    { valeur: 0.055, libelle: '5,5 % (taux réduit)' },
+    { valeur: 0.021, libelle: '2,1 % (médicaments remboursables)' },
 ];
 
 // Clés = libellés de la table role (renvoyés par l'API) ; valeurs = texte affiché
@@ -12,15 +16,6 @@ export const LIBELLES_ROLES = {
     Administrateur: 'Administrateur',
 };
 
-export const STATUTS_COMMANDE = ['Validée', 'Expédiée', 'Livrée', 'Annulée'];
-
-// RG-06 : Validée → Expédiée → Livrée, ou Validée → Annulée
-export const STATUTS_SUIVANTS = {
-    'Validée': ['Expédiée', 'Annulée'],
-    'Expédiée': ['Livrée'],
-    'Livrée': [],
-    'Annulée': [],
-};
 
 const formatPrix = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
 const formatDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' });

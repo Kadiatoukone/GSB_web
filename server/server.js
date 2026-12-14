@@ -321,6 +321,360 @@ app.patch('/api/admin/comptes/:id/statut', async (req, res) => {
   }
 });
 
+// ---------- ADMIN : CATALOGUE ----------
+// GET /api/admin/produits : tous les produits (actifs ET désactivés), pour la page Catalogue
+app.get('/api/admin/produits', async (req, res) => {
+  try {
+    // 2 jointures : on récupère le nom de la catégorie et du fournisseur au lieu de simples numéros.
+    // JOIN classique : un produit a forcément une catégorie et un fournisseur (colonnes NOT NULL)
+    const [produits] = await db.execute(
+      `SELECT p.id_produit AS id, p.nom_produit AS nom, p.description_produit AS description,
+              p.image_produit AS image, p.prix_ht AS prixHT, p.taux_tva AS tauxTVA, p.actif,
+              p.id_categorie AS idCategorie, c.libelle_categorie AS categorie,
+              p.id_fournisseur AS idFournisseur, f.raison_sociale AS fournisseur
+         FROM produit p
+         JOIN categorie c ON c.id_categorie = p.id_categorie
+         JOIN fournisseur f ON f.id_fournisseur = p.id_fournisseur
+        ORDER BY p.nom_produit`
+    );
+    // mysql2 renvoie les colonnes DECIMAL sous forme de texte ("41.58") pour ne pas perdre de précision :
+    // on les convertit en nombres pour que React puisse calculer le prix TTC.
+    // La base stocke la TVA en pourcentage (20.00) ; React l'utilise en décimal (0.2) : on divise par 100.
+    res.json({
+      produits: produits.map((p) => ({ ...p, prixHT: Number(p.prixHT), tauxTVA: Number(p.tauxTVA) / 100 })),
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ erreur: 'Une erreur est survenue.' });
+  }
+});
+
+// Taux de TVA autorisés pour un produit (en décimal : 0.2 = 20 %)
+const TAUX_TVA_AUTORISES = [0.2, 0.1, 0.055, 0.021];
+
+// Nettoie et vérifie les champs d'un produit (utilisée par la création ET la modification)
+// Renvoie { erreur } ou { produit } avec les valeurs propres
+function validateProduct(body) {
+  const nom = String(body.nom || '').trim();
+  const description = String(body.description || '').trim();
+  const image = String(body.image || '').trim() || null; // image facultative
+  const prixHT = Number(body.prixHT);
+  const tauxTVA = Number(body.tauxTVA);
+  const idCategorie = Number(body.idCategorie);
+  const idFournisseur = Number(body.idFournisseur);
+
+  if (!nom || !description) return { erreur: 'Nom et description obligatoires.' };
+  // Number.isFinite refuse NaN (texte non numérique) et Infinity
+  if (!Number.isFinite(prixHT) || prixHT <= 0) return { erreur: 'Le prix HT doit être un nombre positif.' };
+  if (!TAUX_TVA_AUTORISES.includes(tauxTVA)) return { erreur: 'Taux de TVA invalide.' };
+  if (!idCategorie || !idFournisseur) return { erreur: 'Catégorie et fournisseur obligatoires.' };
+
+  return { produit: { nom, description, image, prixHT, tauxTVA, idCategorie, idFournisseur } };
+}
+
+// Erreurs MySQL communes aux routes produit : catégorie ou fournisseur inexistant (clé étrangère)
+function handleProductError(e, res) {
+  if (e.code === 'ER_NO_REFERENCED_ROW_2')
+    return res.status(400).json({ erreur: 'Catégorie ou fournisseur inconnu.' });
+  console.error(e);
+  res.status(500).json({ erreur: 'Une erreur est survenue.' });
+}
+
+// POST /api/admin/produits : ajouter un produit au catalogue
+app.post('/api/admin/produits', async (req, res) => {
+  try {
+    const { erreur, produit } = validateProduct(req.body);
+    if (erreur) return res.status(400).json({ erreur });
+    const [resultat] = await db.execute(
+      `INSERT INTO produit (nom_produit, description_produit, image_produit, prix_ht, taux_tva, actif,
+                            statut, id_categorie, id_fournisseur)
+       VALUES (?, ?, ?, ?, ?, 1, 'Disponible', ?, ?)`,
+      // tauxTVA * 100 : retour au pourcentage stocké en base (0.2 -> 20)
+      [produit.nom, produit.description, produit.image, produit.prixHT, produit.tauxTVA * 100,
+        produit.idCategorie, produit.idFournisseur]
+    );
+    res.status(201).json({ id: resultat.insertId });
+  } catch (e) {
+    handleProductError(e, res);
+  }
+});
+
+// PUT /api/admin/produits/:id : modifier un produit
+// CMD-03 : changer le prix ici ne change PAS les commandes passées,
+// car la table conserver garde le prix figé au moment de l'achat
+app.put('/api/admin/produits/:id', async (req, res) => {
+  try {
+    const { erreur, produit } = validateProduct(req.body);
+    if (erreur) return res.status(400).json({ erreur });
+    const [resultat] = await db.execute(
+      `UPDATE produit
+          SET nom_produit = ?, description_produit = ?, image_produit = ?, prix_ht = ?, taux_tva = ?,
+              id_categorie = ?, id_fournisseur = ?
+        WHERE id_produit = ?`,
+      [produit.nom, produit.description, produit.image, produit.prixHT, produit.tauxTVA * 100,
+        produit.idCategorie, produit.idFournisseur, Number(req.params.id)]
+    );
+    if (resultat.affectedRows === 0) return res.status(404).json({ erreur: 'Produit introuvable.' });
+    res.json({ message: 'Produit mis à jour.' });
+  } catch (e) {
+    handleProductError(e, res);
+  }
+});
+
+// PATCH /api/admin/produits/:id/statut : désactiver / réactiver un produit
+// RG-04 : un produit désactivé disparaît du catalogue client mais reste en base
+// (il est lié aux lignes de commande de la table conserver)
+app.patch('/api/admin/produits/:id/statut', async (req, res) => {
+  try {
+    if (typeof req.body.actif !== 'boolean') return res.status(400).json({ erreur: 'Statut invalide.' });
+    const [resultat] = await db.execute(
+      'UPDATE produit SET actif = ? WHERE id_produit = ?',
+      [req.body.actif ? 1 : 0, Number(req.params.id)]
+    );
+    if (resultat.affectedRows === 0) return res.status(404).json({ erreur: 'Produit introuvable.' });
+    res.json({ message: req.body.actif ? 'Produit réactivé.' : 'Produit désactivé.' });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ erreur: 'Une erreur est survenue.' });
+  }
+});
+
+// GET /api/admin/fournisseurs : liste des fournisseurs, pour la liste déroulante du formulaire produit
+app.get('/api/admin/fournisseurs', async (req, res) => {
+  try {
+    const [fournisseurs] = await db.execute(
+      `SELECT id_fournisseur AS id, raison_sociale AS raisonSociale, actif
+         FROM fournisseur ORDER BY raison_sociale`
+    );
+    res.json({ fournisseurs });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ erreur: 'Une erreur est survenue.' });
+  }
+});
+
+// GET /api/admin/categories : catégories + nombre de produits de chacune
+app.get('/api/admin/categories', async (req, res) => {
+  try {
+    // LEFT JOIN + COUNT : une catégorie vide doit apparaître avec 0 produit.
+    // GROUP BY regroupe les lignes par catégorie pour pouvoir compter ses produits.
+    const [categories] = await db.execute(
+      `SELECT c.id_categorie AS id, c.libelle_categorie AS libelle, c.description_categorie AS description,
+              COUNT(p.id_produit) AS nbProduits
+         FROM categorie c
+         LEFT JOIN produit p ON p.id_categorie = c.id_categorie
+        GROUP BY c.id_categorie
+        ORDER BY c.libelle_categorie`
+    );
+    res.json({ categories });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ erreur: 'Une erreur est survenue.' });
+  }
+});
+
+// Vérifie le libellé d'une catégorie et qu'aucune AUTRE catégorie ne porte déjà ce nom.
+// (la table n'a pas de contrainte UNIQUE sur le libellé, donc on le vérifie nous-mêmes)
+// idIgnore = la catégorie en cours de modification (null pour une création)
+async function validateCategory(body, idIgnore) {
+  const libelle = String(body.libelle || '').trim();
+  const description = String(body.description || '').trim() || null;
+  if (!libelle) return { erreur: 'Le nom de la catégorie est obligatoire.' };
+  const [doublons] = await db.execute(
+    'SELECT id_categorie FROM categorie WHERE LOWER(libelle_categorie) = LOWER(?) AND id_categorie <> ?',
+    [libelle, idIgnore ?? 0]
+  );
+  if (doublons.length > 0) return { erreur: 'Cette catégorie existe déjà.' };
+  return { categorie: { libelle, description } };
+}
+
+// POST /api/admin/categories : créer une catégorie
+app.post('/api/admin/categories', async (req, res) => {
+  try {
+    const { erreur, categorie } = await validateCategory(req.body, null);
+    if (erreur) return res.status(400).json({ erreur });
+    const [resultat] = await db.execute(
+      'INSERT INTO categorie (libelle_categorie, description_categorie) VALUES (?, ?)',
+      [categorie.libelle, categorie.description]
+    );
+    res.status(201).json({ id: resultat.insertId });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ erreur: 'Une erreur est survenue.' });
+  }
+});
+
+// PUT /api/admin/categories/:id : renommer une catégorie
+// Les produits suivent automatiquement : ils pointent vers l'id, pas vers le nom
+app.put('/api/admin/categories/:id', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { erreur, categorie } = await validateCategory(req.body, id);
+    if (erreur) return res.status(400).json({ erreur });
+    // COALESCE(?, description_categorie) : si on n'envoie pas de description, on garde l'ancienne
+    const [resultat] = await db.execute(
+      `UPDATE categorie SET libelle_categorie = ?, description_categorie = COALESCE(?, description_categorie)
+        WHERE id_categorie = ?`,
+      [categorie.libelle, categorie.description, id]
+    );
+    if (resultat.affectedRows === 0) return res.status(404).json({ erreur: 'Catégorie introuvable.' });
+    res.json({ message: 'Catégorie renommée.' });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ erreur: 'Une erreur est survenue.' });
+  }
+});
+
+// DELETE /api/admin/categories/:id : supprimer une catégorie VIDE
+// Si elle contient des produits, la clé étrangère produit.id_categorie bloque la suppression :
+// MySQL renvoie l'erreur ER_ROW_IS_REFERENCED_2, qu'on transforme en message clair
+app.delete('/api/admin/categories/:id', async (req, res) => {
+  try {
+    const [resultat] = await db.execute('DELETE FROM categorie WHERE id_categorie = ?', [Number(req.params.id)]);
+    if (resultat.affectedRows === 0) return res.status(404).json({ erreur: 'Catégorie introuvable.' });
+    res.json({ message: 'Catégorie supprimée.' });
+  } catch (e) {
+    if (e.code === 'ER_ROW_IS_REFERENCED_2')
+      return res.status(409).json({ erreur: 'Impossible : cette catégorie contient des produits.' });
+    console.error(e);
+    res.status(500).json({ erreur: 'Une erreur est survenue.' });
+  }
+});
+
+// ---------- ADMIN : COMMANDES ----------
+// RG-06 : changements de statut autorisés (statut actuel -> statuts suivants possibles).
+// Le cahier des charges prévoit Validée -> Expédiée -> Livrée, ou Validée -> Annulée.
+// "En attente" et "En préparation" existent aussi dans la table statut_commande, on les gère donc aussi.
+const STATUTS_SUIVANTS = {
+  'En attente': ['Validée', 'Annulée'],
+  'Validée': ['Expédiée', 'Annulée'],
+  'En préparation': ['Expédiée', 'Annulée'],
+  'Expédiée': ['Livrée'],
+  'Livrée': [],
+  'Annulée': [],
+};
+
+// Calcul SQL du total TTC d'une commande à partir des prix FIGÉS de la table conserver (CMD-03)
+// (taux stocké en pourcentage : 20.00 -> on divise par 100)
+const TOTAL_TTC_SQL = 'SUM(l.quantite * l.prix_ht_unitaire_fige * (1 + l.taux_tva_applique_fige / 100))';
+
+// GET /api/admin/statuts-commande : liste des statuts, pour le filtre de la page Commandes
+app.get('/api/admin/statuts-commande', async (req, res) => {
+  try {
+    const [statuts] = await db.execute(
+      'SELECT id_statut AS id, libelle_statut AS libelle FROM statut_commande ORDER BY ordre_affichage'
+    );
+    res.json({ statuts });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ erreur: 'Une erreur est survenue.' });
+  }
+});
+
+// GET /api/admin/commandes : toutes les commandes, de la plus récente à la plus ancienne
+app.get('/api/admin/commandes', async (req, res) => {
+  try {
+    // LEFT JOIN conserver : une commande sans ligne apparaît quand même (0 article)
+    // COALESCE(x, 0) remplace NULL par 0 ; GROUP BY : une ligne de résultat par commande
+    const [commandes] = await db.execute(
+      `SELECT c.id_commande AS id, c.numero_commande AS numero, c.date_commande AS date,
+              c.livraison_etablissement AS etablissement, s.libelle_statut AS statut,
+              u.prenom, u.nom,
+              COALESCE(SUM(l.quantite), 0) AS nbArticles,
+              COALESCE(${TOTAL_TTC_SQL}, 0) AS totalTTC
+         FROM commande c
+         JOIN utilisateur u ON u.id_utilisateur = c.id_utilisateur
+         JOIN statut_commande s ON s.id_statut = c.id_statut
+         LEFT JOIN conserver l ON l.id_commande = c.id_commande
+        GROUP BY c.id_commande
+        ORDER BY c.date_commande DESC`
+    );
+    res.json({
+      commandes: commandes.map((c) => ({ ...c, nbArticles: Number(c.nbArticles), totalTTC: Number(c.totalTTC) })),
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ erreur: 'Une erreur est survenue.' });
+  }
+});
+
+// GET /api/admin/commandes/:id : détail d'une commande (client, livraison, lignes, statuts possibles)
+app.get('/api/admin/commandes/:id', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    // 1) La commande + son client + son statut
+    const [lignesCommande] = await db.execute(
+      `SELECT c.id_commande AS id, c.numero_commande AS numero, c.date_commande AS date,
+              c.livraison_etablissement AS etablissement, c.livraison_adresse AS adresse,
+              c.livraison_code_postal AS codePostal, c.livraison_ville AS ville,
+              s.libelle_statut AS statut,
+              u.prenom, u.nom, u.email, p.libelle_profession AS profession
+         FROM commande c
+         JOIN utilisateur u ON u.id_utilisateur = c.id_utilisateur
+         JOIN statut_commande s ON s.id_statut = c.id_statut
+         LEFT JOIN profession p ON p.id_profession = u.id_profession
+        WHERE c.id_commande = ?`,
+      [id]
+    );
+    const commande = lignesCommande[0];
+    if (!commande) return res.status(404).json({ erreur: 'Commande introuvable.' });
+
+    // 2) Ses lignes : prix et TVA FIGÉS au moment de l'achat (table conserver), nom actuel du produit
+    const [lignes] = await db.execute(
+      `SELECT l.id_produit AS idProduit, pr.nom_produit AS nom, l.quantite,
+              l.prix_ht_unitaire_fige AS prixHT, l.taux_tva_applique_fige AS tauxTVA
+         FROM conserver l
+         JOIN produit pr ON pr.id_produit = l.id_produit
+        WHERE l.id_commande = ?`,
+      [id]
+    );
+
+    res.json({
+      commande: {
+        ...commande,
+        lignes: lignes.map((l) => ({ ...l, prixHT: Number(l.prixHT), tauxTVA: Number(l.tauxTVA) / 100 })),
+        // Le serveur dit au front quels statuts sont possibles : la règle RG-06 n'est écrite qu'ici
+        statutsPossibles: STATUTS_SUIVANTS[commande.statut] ?? [],
+      },
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ erreur: 'Une erreur est survenue.' });
+  }
+});
+
+// PATCH /api/admin/commandes/:id/statut : faire avancer le statut d'une commande (RG-06)
+app.patch('/api/admin/commandes/:id/statut', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const nouveauStatut = String(req.body.statut || '');
+
+    // 1) Statut actuel de la commande
+    const [lignes] = await db.execute(
+      `SELECT s.libelle_statut AS statut FROM commande c
+         JOIN statut_commande s ON s.id_statut = c.id_statut WHERE c.id_commande = ?`,
+      [id]
+    );
+    if (lignes.length === 0) return res.status(404).json({ erreur: 'Commande introuvable.' });
+
+    // 2) Le changement est-il autorisé par RG-06 ? (ex : Livrée -> Validée est interdit)
+    const autorises = STATUTS_SUIVANTS[lignes[0].statut] ?? [];
+    if (!autorises.includes(nouveauStatut))
+      return res.status(400).json({ erreur: `Passage de « ${lignes[0].statut} » à « ${nouveauStatut} » interdit.` });
+
+    // 3) Mise à jour (sous-requête : id du statut à partir de son libellé)
+    await db.execute(
+      `UPDATE commande SET id_statut = (SELECT id_statut FROM statut_commande WHERE libelle_statut = ?)
+        WHERE id_commande = ?`,
+      [nouveauStatut, id]
+    );
+    res.json({ message: `Statut passé à « ${nouveauStatut} ».` });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ erreur: 'Une erreur est survenue.' });
+  }
+});
+
 // Vérifie la connexion à MySQL au démarrage
 try {
   await db.query('SELECT 1');

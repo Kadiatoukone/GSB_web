@@ -4,7 +4,9 @@ import './BadgeStatut.css';
 const VARIANTES = {
     'Actif': 'succes',
     'Inactif': 'neutre',
+    'En attente': 'neutre',
     'Validée': 'info',
+    'En préparation': 'info',
     'Expédiée': 'bleu',
     'Livrée': 'succes',
     'Annulée': 'danger',

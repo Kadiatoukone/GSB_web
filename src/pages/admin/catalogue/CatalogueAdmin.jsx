@@ -1,22 +1,31 @@
-import { useState } from 'react';
-import { useOutletContext } from 'react-router';
+import { useEffect, useState } from 'react';
 import { Plus, Search, Pencil, Power, RotateCcw, Trash2, Check, X } from 'lucide-react';
 import '../Admin.css';
 import BadgeStatut from '../../../components/BadgeStatut.jsx';
 import { TAUX_TVA, formaterPrix, formaterTaux, calculerPrixTTC } from '../adminUtils.js';
+import {
+    getProducts, createProduct, updateProduct, setProductStatus,
+    getSuppliers, getCategories, createCategory, renameCategory, deleteCategory,
+} from '../../../api.js';
 
+// Champs du formulaire produit. Les id (catégorie, fournisseur) viennent des listes déroulantes.
 const PRODUIT_VIDE = {
     nom: '',
-    reference: '',
-    categorie: '',
+    idCategorie: '',
+    idFournisseur: '',
     description: '',
+    image: '',
     prixHT: '',
     tauxTVA: String(TAUX_TVA[0].valeur),
 };
 
 // ADMIN-02 : créer, modifier et désactiver les produits et les catégories
 function CatalogueAdmin() {
-    const { produits, setProduits, categories, setCategories } = useOutletContext();
+    // Données chargées depuis l'API
+    const [produits, setProduits] = useState([]);
+    const [categories, setCategories] = useState([]);
+    const [fournisseurs, setFournisseurs] = useState([]);
+    const [chargement, setChargement] = useState(true);
 
     // ----- Produits -----
     const [recherche, setRecherche] = useState('');
@@ -33,10 +42,31 @@ function CatalogueAdmin() {
     const [libelleModifie, setLibelleModifie] = useState('');
     const [erreurCategorie, setErreurCategorie] = useState('');
 
+    // Recharge produits + catégories (le nombre de produits par catégorie peut avoir changé).
+    // Promise.all lance les 2 requêtes en même temps et attend les deux.
+    async function reloadCatalogue() {
+        const [dataProduits, dataCategories] = await Promise.all([getProducts(), getCategories()]);
+        setProduits(dataProduits.produits);
+        setCategories(dataCategories.categories);
+    }
+
+    // Premier affichage : produits, catégories et fournisseurs, chargés en parallèle
+    useEffect(() => {
+        Promise.all([getProducts(), getCategories(), getSuppliers()])
+            .then(([dataProduits, dataCategories, dataFournisseurs]) => {
+                setProduits(dataProduits.produits);
+                setCategories(dataCategories.categories);
+                setFournisseurs(dataFournisseurs.fournisseurs);
+            })
+            .catch((err) => setErreur(err.message))
+            .finally(() => setChargement(false));
+    }, []);
+
     const texte = recherche.trim().toLowerCase();
     const produitsAffiches = produits.filter((produit) => {
-        const correspondRecherche = `${produit.nom} ${produit.reference}`.toLowerCase().includes(texte);
-        const correspondCategorie = filtreCategorie === 'toutes' || produit.categorie === filtreCategorie;
+        const correspondRecherche = `${produit.nom} ${produit.fournisseur}`.toLowerCase().includes(texte);
+        // Le filtre contient l'id de la catégorie (texte) : on le compare en texte
+        const correspondCategorie = filtreCategorie === 'toutes' || String(produit.idCategorie) === filtreCategorie;
         const correspondStatut = filtreStatut === 'tous'
             || (filtreStatut === 'actif' && produit.actif)
             || (filtreStatut === 'inactif' && !produit.actif);
@@ -44,7 +74,7 @@ function CatalogueAdmin() {
     });
 
     function ouvrirCreation() {
-        setFormulaire({ ...PRODUIT_VIDE, categorie: categories[0]?.libelle ?? '' });
+        setFormulaire(PRODUIT_VIDE);
         setIdEnModification(null);
         setErreur('');
         setMessage('');
@@ -53,9 +83,10 @@ function CatalogueAdmin() {
     function ouvrirModification(produit) {
         setFormulaire({
             nom: produit.nom,
-            reference: produit.reference,
-            categorie: produit.categorie,
-            description: produit.description,
+            idCategorie: produit.idCategorie,
+            idFournisseur: produit.idFournisseur,
+            description: produit.description ?? '',
+            image: produit.image ?? '', // ?? '' : une image NULL devient un champ vide
             prixHT: String(produit.prixHT),
             tauxTVA: String(produit.tauxTVA),
         });
@@ -75,102 +106,81 @@ function CatalogueAdmin() {
         setFormulaire({ ...formulaire, [name]: value });
     }
 
-    function enregistrerProduit(event) {
+    // Création ou modification : le serveur vérifie les champs et enregistre en base
+    async function enregistrerProduit(event) {
         event.preventDefault();
-
-        const reference = formulaire.reference.trim().toUpperCase();
-        const referenceDejaUtilisee = produits.some(
-            (produit) => produit.reference === reference && produit.id !== idEnModification
-        );
-        if (referenceDejaUtilisee) {
-            setErreur('Cette référence est déjà utilisée par un autre produit.');
-            return;
+        setErreur('');
+        try {
+            if (idEnModification === null) {
+                await createProduct(formulaire);
+                setMessage(`Le produit « ${formulaire.nom} » a été ajouté au catalogue.`);
+            } else {
+                // CMD-03 : changer le prix ici ne modifie pas les commandes déjà passées,
+                // car chaque ligne de commande (table conserver) garde son propre prix figé.
+                await updateProduct(idEnModification, formulaire);
+                setMessage(`Le produit « ${formulaire.nom} » a été mis à jour.`);
+            }
+            fermerFormulaire();
+            await reloadCatalogue();
+        } catch (err) {
+            setErreur(err.message); // refus du serveur : le formulaire reste ouvert
         }
-
-        // Les champs d'un formulaire sont toujours du texte : on les convertit en nombres
-        const donnees = {
-            ...formulaire,
-            reference,
-            prixHT: Number(formulaire.prixHT),
-            tauxTVA: Number(formulaire.tauxTVA),
-        };
-
-        if (idEnModification === null) {
-            const nouveauProduit = {
-                ...donnees,
-                id: Math.max(0, ...produits.map((produit) => produit.id)) + 1,
-                actif: true,
-            };
-            setProduits([...produits, nouveauProduit]);
-            setMessage(`Le produit « ${donnees.nom} » a été ajouté au catalogue.`);
-        } else {
-            // CMD-03 : changer le prix ici ne modifie pas les commandes déjà passées,
-            // car chaque ligne de commande garde son propre prix figé.
-            setProduits(produits.map((produit) => (
-                produit.id === idEnModification ? { ...produit, ...donnees } : produit
-            )));
-            setMessage(`Le produit « ${donnees.nom} » a été mis à jour.`);
-        }
-
-        fermerFormulaire();
     }
 
     // PROD-05 / RG-04 : un produit désactivé disparaît du catalogue client,
     // mais reste en base et dans l'historique des commandes.
-    function basculerStatut(produit) {
-        setProduits(produits.map((p) => (p.id === produit.id ? { ...p, actif: !p.actif } : p)));
-        setMessage(
-            produit.actif
-                ? `« ${produit.nom} » est désactivé : il n'apparaît plus dans le catalogue des professionnels.`
-                : `« ${produit.nom} » est réactivé.`
-        );
+    async function basculerStatut(produit) {
+        setErreur('');
+        try {
+            await setProductStatus(produit.id, !produit.actif); // ! = statut inverse
+            setMessage(
+                produit.actif
+                    ? `« ${produit.nom} » est désactivé : il n'apparaît plus dans le catalogue des professionnels.`
+                    : `« ${produit.nom} » est réactivé.`
+            );
+            await reloadCatalogue();
+        } catch (err) {
+            setErreur(err.message);
+        }
     }
 
-    // ----- Gestion des catégories -----
+    // ----- Gestion des catégories (le serveur vérifie les doublons et les catégories non vides) -----
 
-    function nombreProduits(libelle) {
-        return produits.filter((produit) => produit.categorie === libelle).length;
-    }
-
-    function libelleExiste(libelle, idIgnore) {
-        return categories.some(
-            (categorie) => categorie.libelle.toLowerCase() === libelle.toLowerCase() && categorie.id !== idIgnore
-        );
-    }
-
-    function ajouterCategorie(event) {
+    async function ajouterCategorie(event) {
         event.preventDefault();
-        const libelle = nouvelleCategorie.trim();
-        if (libelleExiste(libelle, null)) {
-            setErreurCategorie('Cette catégorie existe déjà.');
-            return;
-        }
-        setCategories([...categories, { id: Math.max(0, ...categories.map((c) => c.id)) + 1, libelle }]);
-        setNouvelleCategorie('');
         setErreurCategorie('');
+        try {
+            await createCategory(nouvelleCategorie);
+            setNouvelleCategorie('');
+            await reloadCatalogue();
+        } catch (err) {
+            setErreurCategorie(err.message);
+        }
     }
 
-    function renommerCategorie(categorie) {
-        const libelle = libelleModifie.trim();
-        if (!libelle) return;
-        if (libelleExiste(libelle, categorie.id)) {
-            setErreurCategorie('Cette catégorie existe déjà.');
-            return;
-        }
-        setCategories(categories.map((c) => (c.id === categorie.id ? { ...c, libelle } : c)));
-        // Les produits rangés dans cette catégorie suivent le nouveau nom
-        setProduits(produits.map((produit) => (
-            produit.categorie === categorie.libelle ? { ...produit, categorie: libelle } : produit
-        )));
-        setIdCategorieEnModification(null);
+    // Les produits suivent le nouveau nom tout seuls : en base ils pointent vers l'id de la catégorie
+    async function renommerCategorie(categorie) {
+        if (!libelleModifie.trim()) return;
         setErreurCategorie('');
+        try {
+            await renameCategory(categorie.id, libelleModifie);
+            setIdCategorieEnModification(null);
+            await reloadCatalogue();
+        } catch (err) {
+            setErreurCategorie(err.message);
+        }
     }
 
     // Une catégorie ne peut être supprimée que si elle ne contient aucun produit
-    // (sinon des produits se retrouveraient sans catégorie, ce que le MCD interdit : 1,1)
-    function supprimerCategorie(categorie) {
-        setCategories(categories.filter((c) => c.id !== categorie.id));
+    // (le bouton est grisé, et le serveur le vérifie aussi grâce à la clé étrangère)
+    async function supprimerCategorie(categorie) {
         setErreurCategorie('');
+        try {
+            await deleteCategory(categorie.id);
+            await reloadCatalogue();
+        } catch (err) {
+            setErreurCategorie(err.message);
+        }
     }
 
     return (
@@ -187,6 +197,8 @@ function CatalogueAdmin() {
             </div>
 
             {message && <p className="admin-page__message" role="status">{message}</p>}
+            {/* Erreur hors formulaire (chargement, changement de statut) */}
+            {erreur && !formulaire && <p className="admin-page__erreur" role="alert">{erreur}</p>}
 
             {formulaire && (
                 <section className="admin-page__card">
@@ -203,16 +215,23 @@ function CatalogueAdmin() {
                                 value={formulaire.nom} onChange={changerChamp} required />
                         </div>
                         <div className="admin-page__field">
-                            <label className="admin-page__label" htmlFor="reference">Référence</label>
-                            <input className="admin-page__input admin-page__mono" id="reference" name="reference"
-                                placeholder="GSB-XXXX-000" value={formulaire.reference} onChange={changerChamp} required />
+                            <label className="admin-page__label" htmlFor="idCategorie">Catégorie</label>
+                            {/* On envoie l'id de la catégorie, on affiche son nom */}
+                            <select className="admin-page__select" id="idCategorie" name="idCategorie"
+                                value={formulaire.idCategorie} onChange={changerChamp} required>
+                                <option value="">Choisir…</option>
+                                {categories.map((categorie) => (
+                                    <option key={categorie.id} value={categorie.id}>{categorie.libelle}</option>
+                                ))}
+                            </select>
                         </div>
                         <div className="admin-page__field">
-                            <label className="admin-page__label" htmlFor="categorie">Catégorie</label>
-                            <select className="admin-page__select" id="categorie" name="categorie"
-                                value={formulaire.categorie} onChange={changerChamp}>
-                                {categories.map((categorie) => (
-                                    <option key={categorie.id} value={categorie.libelle}>{categorie.libelle}</option>
+                            <label className="admin-page__label" htmlFor="idFournisseur">Fournisseur</label>
+                            <select className="admin-page__select" id="idFournisseur" name="idFournisseur"
+                                value={formulaire.idFournisseur} onChange={changerChamp} required>
+                                <option value="">Choisir…</option>
+                                {fournisseurs.map((fournisseur) => (
+                                    <option key={fournisseur.id} value={fournisseur.id}>{fournisseur.raisonSociale}</option>
                                 ))}
                             </select>
                         </div>
@@ -239,6 +258,11 @@ function CatalogueAdmin() {
                             </p>
                         </div>
                         <div className="admin-page__field admin-page__field--large">
+                            <label className="admin-page__label" htmlFor="image">Image (adresse, facultatif)</label>
+                            <input className="admin-page__input" id="image" name="image" placeholder="/images/produit.png"
+                                value={formulaire.image} onChange={changerChamp} />
+                        </div>
+                        <div className="admin-page__field admin-page__field--large">
                             <label className="admin-page__label" htmlFor="description">Description</label>
                             <textarea className="admin-page__input admin-page__input--zone" id="description"
                                 name="description" value={formulaire.description} onChange={changerChamp} required />
@@ -263,7 +287,7 @@ function CatalogueAdmin() {
                     <Search size={16} />
                     <input
                         type="search"
-                        placeholder="Rechercher un produit ou une référence…"
+                        placeholder="Rechercher un produit ou un fournisseur…"
                         aria-label="Rechercher un produit"
                         value={recherche}
                         onChange={(event) => setRecherche(event.target.value)}
@@ -273,7 +297,7 @@ function CatalogueAdmin() {
                     value={filtreCategorie} onChange={(event) => setFiltreCategorie(event.target.value)}>
                     <option value="toutes">Toutes les catégories</option>
                     {categories.map((categorie) => (
-                        <option key={categorie.id} value={categorie.libelle}>{categorie.libelle}</option>
+                        <option key={categorie.id} value={categorie.id}>{categorie.libelle}</option>
                     ))}
                 </select>
                 <select className="admin-page__select" aria-label="Filtrer par statut"
@@ -302,7 +326,7 @@ function CatalogueAdmin() {
                             <tr key={produit.id}>
                                 <td>
                                     <span className="admin-page__principal">{produit.nom}</span>
-                                    <span className="admin-page__secondaire admin-page__mono">{produit.reference}</span>
+                                    <span className="admin-page__secondaire">{produit.fournisseur}</span>
                                 </td>
                                 <td>{produit.categorie}</td>
                                 <td className="admin-page__nombre admin-page__mono">{formaterPrix(produit.prixHT)}</td>
@@ -331,7 +355,8 @@ function CatalogueAdmin() {
                     </tbody>
                 </table>
 
-                {produitsAffiches.length === 0 && (
+                {chargement && <p className="admin-page__vide">Chargement du catalogue…</p>}
+                {!chargement && produitsAffiches.length === 0 && (
                     <p className="admin-page__vide">Aucun produit ne correspond à votre recherche.</p>
                 )}
             </div>
@@ -361,7 +386,7 @@ function CatalogueAdmin() {
                     </thead>
                     <tbody>
                         {categories.map((categorie) => {
-                            const nombre = nombreProduits(categorie.libelle);
+                            const nombre = categorie.nbProduits; // calculé par le serveur (COUNT)
                             const enModification = idCategorieEnModification === categorie.id;
 
                             return (

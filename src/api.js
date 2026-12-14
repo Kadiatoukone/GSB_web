@@ -38,3 +38,20 @@ export const getProfessions = () => appel('/admin/professions');
 export const createAccount = (compte) => appel('/admin/comptes', { method: 'POST', body: compte });
 export const updateAccount = (id, compte) => appel(`/admin/comptes/${id}`, { method: 'PUT', body: compte });
 export const setAccountStatus = (id, actif) => appel(`/admin/comptes/${id}/statut`, { method: 'PATCH', body: { actif } });
+
+// ---------- Admin : catalogue ----------
+export const getProducts = () => appel('/admin/produits');
+export const createProduct = (produit) => appel('/admin/produits', { method: 'POST', body: produit });
+export const updateProduct = (id, produit) => appel(`/admin/produits/${id}`, { method: 'PUT', body: produit });
+export const setProductStatus = (id, actif) => appel(`/admin/produits/${id}/statut`, { method: 'PATCH', body: { actif } });
+export const getSuppliers = () => appel('/admin/fournisseurs');
+export const getCategories = () => appel('/admin/categories');
+export const createCategory = (libelle) => appel('/admin/categories', { method: 'POST', body: { libelle } });
+export const renameCategory = (id, libelle) => appel(`/admin/categories/${id}`, { method: 'PUT', body: { libelle } });
+export const deleteCategory = (id) => appel(`/admin/categories/${id}`, { method: 'DELETE' });
+
+// ---------- Admin : commandes ----------
+export const getOrders = () => appel('/admin/commandes');
+export const getOrder = (id) => appel(`/admin/commandes/${id}`);
+export const getOrderStatuses = () => appel('/admin/statuts-commande');
+export const setOrderStatus = (id, statut) => appel(`/admin/commandes/${id}/statut`, { method: 'PATCH', body: { statut } });

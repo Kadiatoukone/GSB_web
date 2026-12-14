@@ -1,16 +1,9 @@
-import { useState } from 'react';
 import { NavLink, Outlet, useNavigate, useOutletContext } from 'react-router';
 import { LayoutDashboard, Users, Package, ClipboardList, LogOut } from 'lucide-react';
 // logout() = POST /api/auth/logout : le serveur détruit la session
 import { logout } from '../api.js';
 import './AdminLayout.css';
 import Logo from '../assets/logo-GSB.png';
-import {
-    comptesInitiaux,
-    categoriesInitiales,
-    produitsInitiaux,
-    commandesInitiales,
-} from '../data/donneesAdmin.js';
 
 // Cadre commun à toutes les pages admin :
 // la barre latérale reste, seule la page dans <Outlet /> change.
@@ -24,15 +17,6 @@ function AdminLayout() {
     const handleLogout = async () => {
         try { await logout(); } finally { navigate('/login'); }
     };
-
-    // Les données de l'admin sont gardées ICI, dans le cadre, et pas dans chaque page :
-    // comme le cadre reste affiché quand on change de page admin, les modifications
-    // (compte désactivé, statut de commande changé...) sont conservées pendant la navigation.
-    // PROVISOIRE : elles reviennent à zéro si on recharge la page, en attendant l'API.
-    const [comptes, setComptes] = useState(comptesInitiaux);
-    const [categories, setCategories] = useState(categoriesInitiales);
-    const [produits, setProduits] = useState(produitsInitiaux);
-    const [commandes, setCommandes] = useState(commandesInitiales);
 
     return (
         <div className="admin-layout">
@@ -68,16 +52,9 @@ function AdminLayout() {
             </aside>
 
             <main className="admin-layout__contenu">
-                {/* context : les données sont transmises à la page affichée (lue avec useOutletContext) */}
-                <Outlet
-                    context={{
-                        utilisateur, // l'admin connecté (utilisé par la page Comptes)
-                        comptes, setComptes,
-                        categories, setCategories,
-                        produits, setProduits,
-                        commandes, setCommandes,
-                    }}
-                />
+                {/* context : l'admin connecté est transmis à la page affichée (lu avec useOutletContext).
+                    Les données (comptes, produits, commandes) sont chargées par chaque page depuis l'API. */}
+                <Outlet context={{ utilisateur }} />
             </main>
         </div>
     );

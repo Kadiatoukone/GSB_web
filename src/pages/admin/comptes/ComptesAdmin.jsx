@@ -28,6 +28,17 @@ function ComptesAdmin() {
     const [professions, setProfessions] = useState([]);
     const [chargement, setChargement] = useState(true);
 
+    const [recherche, setRecherche] = useState('');
+    const [filtreRole, setFiltreRole] = useState('tous');
+    const [filtreStatut, setFiltreStatut] = useState('tous');
+
+    // formulaire = null : le formulaire est fermé
+    const [formulaire, setFormulaire] = useState(null);
+    // idEnModification = null : on crée un compte ; sinon, on modifie ce compte
+    const [idEnModification, setIdEnModification] = useState(null);
+    const [erreur, setErreur] = useState('');
+    const [message, setMessage] = useState('');
+
     // Au premier affichage : on charge les comptes ET les professions en parallèle.
     // Promise.all attend que les deux requêtes soient terminées.
     useEffect(() => {
@@ -39,17 +50,6 @@ function ComptesAdmin() {
             .catch((err) => setErreur(err.message))
             .finally(() => setChargement(false));
     }, []);
-
-    const [recherche, setRecherche] = useState('');
-    const [filtreRole, setFiltreRole] = useState('tous');
-    const [filtreStatut, setFiltreStatut] = useState('tous');
-
-    // formulaire = null : le formulaire est fermé
-    const [formulaire, setFormulaire] = useState(null);
-    // idEnModification = null : on crée un compte ; sinon, on modifie ce compte
-    const [idEnModification, setIdEnModification] = useState(null);
-    const [erreur, setErreur] = useState('');
-    const [message, setMessage] = useState('');
 
     // Liste affichée = tous les comptes qui passent les 3 filtres
     const texte = recherche.trim().toLowerCase();

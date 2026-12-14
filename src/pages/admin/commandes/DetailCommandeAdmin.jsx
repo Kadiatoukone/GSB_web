@@ -1,23 +1,32 @@
-import { useState } from 'react';
-import { Link, useOutletContext, useParams } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router';
 import '../Admin.css';
 import './DetailCommandeAdmin.css';
 import BadgeStatut from '../../../components/BadgeStatut.jsx';
-import { STATUTS_SUIVANTS, calculerTotaux, formaterDate, formaterPrix, formaterTaux } from '../adminUtils.js';
+import { calculerTotaux, formaterDate, formaterPrix, formaterTaux } from '../adminUtils.js';
+import { getOrder, setOrderStatus } from '../../../api.js';
 
 // ADMIN-03 (détail d'une commande) + changement de statut selon RG-06
 function DetailCommandeAdmin() {
-    const { commandes, setCommandes, comptes } = useOutletContext();
-
     // useParams lit la partie variable de l'adresse : /admin/commandes/:id
-    // C'est toujours du texte, d'où Number(...) pour comparer avec l'id de la commande
     const { id } = useParams();
-    const commande = commandes.find((c) => c.id === Number(id));
 
+    // undefined = chargement en cours, null = commande introuvable, objet = la commande
+    const [commande, setCommande] = useState(undefined);
     const [nouveauStatut, setNouveauStatut] = useState('');
     const [message, setMessage] = useState('');
+    const [erreur, setErreur] = useState('');
 
-    if (!commande) {
+    // Charge la commande depuis l'API ([id] : on recharge si l'adresse change de commande)
+    useEffect(() => {
+        getOrder(id)
+            .then((data) => setCommande(data.commande))
+            .catch(() => setCommande(null)); // 404 : commande introuvable
+    }, [id]);
+
+    if (commande === undefined) return <p className="admin-page__vide">Chargement de la commande…</p>;
+
+    if (commande === null) {
         return (
             <>
                 <h1 className="admin-page__title">Commande introuvable</h1>
@@ -27,17 +36,25 @@ function DetailCommandeAdmin() {
         );
     }
 
-    const client = comptes.find((compte) => compte.id === commande.idClient);
+    // Totaux calculés à partir des prix FIGÉS des lignes (CMD-03)
     const { totalHT, totalTVA, totalTTC, nbArticles } = calculerTotaux(commande.lignes);
-    const statutsPossibles = STATUTS_SUIVANTS[commande.statut];
+    // RG-06 : c'est le serveur qui fournit les statuts suivants autorisés
+    const statutsPossibles = commande.statutsPossibles;
 
-    function mettreAJourStatut(event) {
+    async function mettreAJourStatut(event) {
         event.preventDefault();
         if (!nouveauStatut) return;
-
-        setCommandes(commandes.map((c) => (c.id === commande.id ? { ...c, statut: nouveauStatut } : c)));
-        setMessage(`Le statut de la commande est passé à « ${nouveauStatut} ».`);
-        setNouveauStatut('');
+        setErreur('');
+        try {
+            await setOrderStatus(commande.id, nouveauStatut);
+            setMessage(`Le statut de la commande est passé à « ${nouveauStatut} ».`);
+            setNouveauStatut('');
+            // On relit la commande : nouveau statut + nouveaux statuts possibles
+            const data = await getOrder(id);
+            setCommande(data.commande);
+        } catch (err) {
+            setErreur(err.message); // ex : changement interdit par RG-06
+        }
     }
 
     return (
@@ -59,6 +76,7 @@ function DetailCommandeAdmin() {
             </div>
 
             {message && <p className="admin-page__message" role="status">{message}</p>}
+            {erreur && <p className="admin-page__erreur" role="alert">{erreur}</p>}
 
             <div className="detail-commande">
                 <div>
@@ -97,14 +115,18 @@ function DetailCommandeAdmin() {
                         <h2 className="admin-page__card-title">Client et livraison</h2>
                         <dl className="detail-commande__infos">
                             <dt>Client</dt>
-                            <dd>{client ? `${client.prenom} ${client.nom} — ${client.profession}` : 'Client inconnu'}</dd>
-                            <dt>E-mail</dt>
-                            <dd className="admin-page__mono">{client?.email ?? '—'}</dd>
-                            <dt>Adresse de livraison</dt>
                             <dd>
-                                {commande.livraison.etablissement}<br />
-                                {commande.livraison.adresse}<br />
-                                {commande.livraison.codePostal} {commande.livraison.ville}
+                                {commande.prenom} {commande.nom}
+                                {commande.profession && ` — ${commande.profession}`}
+                            </dd>
+                            <dt>E-mail</dt>
+                            <dd className="admin-page__mono">{commande.email}</dd>
+                            <dt>Adresse de livraison</dt>
+                            {/* Adresse recopiée dans la commande au moment de l'achat */}
+                            <dd>
+                                {commande.etablissement}<br />
+                                {commande.adresse}<br />
+                                {commande.codePostal} {commande.ville}
                             </dd>
                         </dl>
                     </section>
