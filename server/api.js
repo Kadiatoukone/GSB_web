@@ -1,0 +1,31 @@
+// src/api.js (côté React) : toutes les requêtes passent par ici
+const API = 'http://localhost:3000/api';
+let csrfToken = null;
+
+async function jeton() {
+    if (!csrfToken) {
+        const r = await fetch(`${API}/csrf-token`, { credentials: 'include' });
+        csrfToken = (await r.json()).csrfToken;
+    }
+    return csrfToken;
+}
+
+export async function appel(url, options = {}) {
+    const methode = options.method || 'GET';
+    const headers = { 'Content-Type': 'application/json' };
+    if (methode !== 'GET') headers['X-CSRF-Token'] = await jeton();
+    const r = await fetch(`${API}${url}`, {
+        ...options,
+        headers,
+        credentials: 'include', // envoie le cookie de session
+        body: options.body ? JSON.stringify(options.body) : undefined,
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(data.erreur || 'Erreur'), { status: r.status });
+    if (data.csrfToken) csrfToken = data.csrfToken; // nouveau jeton après connexion
+    return data;
+}
+
+export const me = () => appel('/auth/me');
+export const login = (email, motDePasse) => appel('/auth/login', { method: 'POST', body: { email, motDePasse } });
+export const logout = async () => { await appel('/auth/logout', { method: 'POST' }); csrfToken = null; };

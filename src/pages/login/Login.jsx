@@ -1,5 +1,6 @@
 // Hook React pour gérer l'état des champs du formulaire
 import { useState } from 'react'
+import { login } from '../../../server/api.js';
 import './Login.css'
 import Logo from '../../assets/logo-GSB.png';
 // Icônes utilisées dans la liste d'avantages et le bouton
@@ -10,12 +11,28 @@ function Login() {
     // États qui stockent ce que l'utilisateur tape dans les champs
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    // Message d'erreur affiché sous le formulaire, et état "envoi en cours" pour bloquer le double clic
+    const [erreur, setErreur] = useState('');
+    const [chargement, setChargement] = useState(false);
+    const [message, setMessage] = useState('');
 
     // Appelée à la soumission du formulaire
     const handleLogin = async (e) => {
         // Empêche le rechargement de la page par défaut du navigateur
         e.preventDefault();
-        // TODO : envoyer email et password à l'API pour authentifier l'utilisateur
+        setErreur('');
+        setMessage('');
+        setChargement(true);
+        try {
+            // Envoie email + mot de passe à l'API (POST /api/auth/login)
+            const data = await login(email, password);
+            // Pour l'instant on affiche juste un message : pas de redirection vers les autres pages
+            setMessage(`Connecté : ${data.utilisateur.prenom} ${data.utilisateur.nom}`);
+        } catch (err) {
+            setErreur(err.message);
+        } finally {
+            setChargement(false);
+        }
     };
 
     return (
@@ -56,8 +73,10 @@ function Login() {
                             <div className="form-email">
                                 {/* Champ "contrôlé" : sa valeur vient du state, et onChange le met à jour à chaque frappe */}
                                 <input
-                                    type="text"
+                                    type="email"
                                     className="form-control login-input"
+                                    autoComplete="email"
+                                    required
                                     id="email"
                                     placeholder="prenom.nom@exemple.fr"
                                     value={email}
@@ -72,6 +91,8 @@ function Login() {
                                 <input
                                     type="password"
                                     className="login-password"
+                                    autoComplete="current-password"
+                                    required
                                     id="password"
                                     placeholder="Mot de passe"
                                     value={password}
@@ -79,6 +100,11 @@ function Login() {
                                 />
                                 <label htmlFor="password" className="text-muted">Mot de passe</label>
                             </div>
+
+                            {/* Message d'erreur (role="alert" : lu par les lecteurs d'écran) */}
+                            {erreur && <p className="login-error" role="alert">{erreur}</p>}
+
+                            {message && <p role="status">{message}</p>}
 
                             {/* Lien de récupération du mot de passe */}
                             <div className="mpd_oublié">
@@ -88,7 +114,7 @@ function Login() {
                             </div>
 
                             {/* type="submit" : déclenche l'envoi du formulaire */}
-                            <button type="submit" className="login-submit-btn">
+                            <button type="submit" className="login-submit-btn" disabled={chargement}>
                                 Se connecter <ArrowRight color="#fff" />
                             </button>
                         </form>
@@ -104,4 +130,4 @@ function Login() {
     )
 };
 
-export default Login; 
+export default Login;

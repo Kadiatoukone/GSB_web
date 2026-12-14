@@ -13,7 +13,7 @@ const dateFormattee = new Intl.DateTimeFormat('fr-FR', {
 
 function donneesInitiales() {
     return {
-        profil: { nom: '', email: '', etablissement: '' },
+        profil: { nom: '', email: '', etablissement:    '' },
         commentaires: [],
         erreur: '',
     };
