@@ -142,6 +142,31 @@ app.get('/api/admin/verification', (req, res) => {
 
 // Les prochaines routes admin (comptes, catalogue, commandes, statistiques) iront ici.
 
+// ---------- ADMIN : COMPTES ----------
+// GET /api/admin/comptes : liste de tous les comptes, pour la page Comptes
+app.get('/api/admin/comptes', async (req, res) => {
+  try {
+    // LEFT JOIN profession : un admin n'a pas de profession (id_profession NULL), on le garde quand même
+    // "AS" renomme les colonnes au format attendu par React (camelCase)
+    // On ne renvoie JAMAIS mot_de_passe_hache au navigateur
+    const [comptes] = await db.execute(
+      `SELECT u.id_utilisateur AS id, u.prenom, u.nom, u.email, u.actif,
+              u.doit_changer_mdp AS doitChangerMdp, u.date_creation AS dateCreation,
+              r.libelle_role AS role, p.libelle_profession AS profession, u.id_profession AS idProfession,
+              u.etablissement, u.adresse, u.code_postal AS codePostal, u.ville
+         FROM utilisateur u
+         JOIN role r ON r.id_role = u.id_role
+         LEFT JOIN profession p ON p.id_profession = u.id_profession
+        ORDER BY u.nom, u.prenom`
+    );
+    res.json({ comptes });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ erreur: 'Une erreur est survenue.' });
+  }
+});
+
+
 // Vérifie la connexion à MySQL au démarrage
 try {
   await db.query('SELECT 1');
