@@ -167,6 +167,21 @@ app.get('/api/admin/comptes', async (req, res) => {
 });
 
 
+// GET /api/admin/professions : liste des professions, pour la liste déroulante du formulaire
+// (on lit la table au lieu d'écrire la liste en dur dans React : une seule source de vérité, la base)
+app.get('/api/admin/professions', async (req, res) => {
+  try {
+    const [professions] = await db.execute(
+      `SELECT id_profession AS id, libelle_profession AS libelle
+         FROM profession ORDER BY libelle_profession`
+    );
+    res.json({ professions });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ erreur: 'Une erreur est survenue.' });
+  }
+});
+
 // Fabrique un mot de passe temporaire aléatoire (10 caractères).
 // crypto.randomInt = hasard "cryptographique", impossible à deviner (contrairement à Math.random).
 // On évite les caractères qui se ressemblent (0/O, 1/l/I) car l'admin doit le transmettre à la main.
