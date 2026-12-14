@@ -294,6 +294,33 @@ app.put('/api/admin/comptes/:id', async (req, res) => {
   }
 });
 
+// PATCH /api/admin/comptes/:id/statut : désactiver ou réactiver un compte
+// On ne SUPPRIME jamais un compte : il est lié à des commandes (clé étrangère dans commande).
+// Désactivé (actif = 0), il ne peut simplement plus se connecter.
+app.patch('/api/admin/comptes/:id/statut', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    // Le formulaire envoie { actif: true } ou { actif: false } ; on accepte uniquement un vrai booléen
+    if (typeof req.body.actif !== 'boolean')
+      return res.status(400).json({ erreur: 'Statut invalide.' });
+    const actif = req.body.actif;
+
+    // L'admin connecté ne peut pas désactiver son propre compte
+    if (id === req.session.utilisateur.id && !actif)
+      return res.status(400).json({ erreur: 'Vous ne pouvez pas désactiver votre propre compte.' });
+
+    const [resultat] = await db.execute(
+      'UPDATE utilisateur SET actif = ? WHERE id_utilisateur = ?',
+      [actif ? 1 : 0, id] // MySQL stocke un booléen en tinyint : 1 = vrai, 0 = faux
+    );
+    if (resultat.affectedRows === 0) return res.status(404).json({ erreur: 'Compte introuvable.' });
+    res.json({ message: actif ? 'Compte réactivé.' : 'Compte désactivé.' });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ erreur: 'Une erreur est survenue.' });
+  }
+});
+
 // Vérifie la connexion à MySQL au démarrage
 try {
   await db.query('SELECT 1');
